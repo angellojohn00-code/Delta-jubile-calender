@@ -1,0 +1,6 @@
+{
+  "name": "Glassmorphism Calendar & Tasks",
+  "description": "A premium calendar and task management application featuring a modern glassmorphism aesthetic, daily and monthly planners, statistics dashboard, and seamless dark mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
