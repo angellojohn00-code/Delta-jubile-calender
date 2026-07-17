@@ -1,26 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Task, Goal, Holiday, User } from '../types';
 import { INITIAL_TASKS, INITIAL_GOALS, INITIAL_HOLIDAYS } from '../data/initialData';
-import { createClient } from '@supabase/supabase-js';
-
-// Lazily initialized direct browser-to-Supabase client for static builds/Vercel
-let directSupabase: any = null;
-const getDirectSupabase = () => {
-  const metaEnv = (import.meta as any).env || {};
-  const url = metaEnv.VITE_SUPABASE_URL;
-  const key = metaEnv.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key || url === 'undefined' || key === 'undefined' || url.startsWith('YOUR_') || url.startsWith('<')) {
-    return null;
-  }
-  if (!directSupabase) {
-    try {
-      directSupabase = createClient(url, key);
-    } catch (e) {
-      console.error('Failed to init direct client-side Supabase client:', e);
-    }
-  }
-  return directSupabase;
-};
 
 interface AppContextType {
   tasks: Task[];
@@ -116,19 +96,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Check status and pull tasks on load / when user changes
   useEffect(() => {
     const checkStatus = async () => {
-      // 1. Check if client-side direct connection variables are present (e.g. when deployed on Vercel)
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        console.log('Using client-side direct Supabase connection.');
-        setSupabaseConfigured(true);
-        setSupabaseUrl(((import.meta as any).env || {}).VITE_SUPABASE_URL || '');
-        if (currentUser?.id) {
-          fetchTasksFromSupabase();
-        }
-        return;
-      }
-
-      // 2. Otherwise fall back to secure backend server proxy
       try {
         const res = await fetch('/api/supabase-status');
         const contentType = res.headers.get('content-type');
@@ -161,29 +128,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsDbLoading(true);
     setSupabaseError(null);
     try {
-      // Direct browser-to-Supabase call (Vercel mode)
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        const { data, error } = await directClient
-          .from('tasks')
-          .select('*')
-          .eq('user_id', activeUserId)
-          .order('created_at', { ascending: false });
-
-        if (error) {
-          // Table or column user_id does not exist fallback
-          const { data: fbData, error: fbError } = await directClient
-            .from('tasks')
-            .select('*')
-            .order('created_at', { ascending: false });
-          if (fbError) throw new Error(fbError.message);
-          setTasks(fbData || []);
-        } else {
-          setTasks(data || []);
-        }
-        return;
-      }
-
       // Backend proxy call (Server-mediated mode)
       const headers: Record<string, string> = {
         'Content-Type': 'application/json'
@@ -212,22 +156,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsDbLoading(true);
     setSupabaseError(null);
     try {
-      // Direct browser-to-Supabase sync (Vercel mode)
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        for (const task of tasks) {
-          const { error } = await directClient
-            .from('tasks')
-            .insert([{
-              ...task,
-              user_id: currentUser?.id || null
-            }]);
-          if (error) throw new Error(error.message);
-        }
-        await fetchTasksFromSupabase();
-        return;
-      }
-
       // Backend proxy sync (Server-mediated mode)
       const headers: Record<string, string> = {
         'Content-Type': 'application/json'
@@ -260,27 +188,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthLoading(true);
     setAuthError(null);
     try {
-      // Direct browser-to-Supabase authentication (Vercel mode)
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        const { data, error } = await directClient.auth.signInWithPassword({
-          email,
-          password
-        });
-        if (error) {
-          throw new Error(error.message);
-        }
-        const user = data.user;
-        const userData: User = {
-          id: user?.id || `sb-${Date.now()}`,
-          email: user?.email || email,
-          name: user?.user_metadata?.name || email.split('@')[0],
-          avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user?.user_metadata?.name || email)}`
-        };
-        setCurrentUser(userData);
-        return true;
-      }
-
       // Backend proxy authentication (Server-mediated mode)
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -290,7 +197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const contentType = res.headers.get('content-type');
       if (contentType && contentType.includes('text/html')) {
-        throw new Error("Local backend server is inactive or returning HTML. If running on Vercel, please add 'VITE_SUPABASE_URL' and 'VITE_SUPABASE_ANON_KEY' to your Vercel Project Environment Variables.");
+        throw new Error("Local backend server is inactive or returning HTML.");
       }
 
       if (!res.ok) {
@@ -313,39 +220,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthLoading(true);
     setAuthError(null);
     try {
-      // Direct browser-to-Supabase registration (Vercel mode)
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        const { data, error } = await directClient.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              name: name || email.split('@')[0]
-            }
-          }
-        });
-        if (error) {
-          throw new Error(error.message);
-        }
-        const user = data.user;
-        const session = data.session;
-
-        if (!session) {
-          setEmailVerificationPending(user?.email || email);
-        } else {
-          const userData: User = {
-            id: user?.id || `sb-${Date.now()}`,
-            email: user?.email || email,
-            name: user?.user_metadata?.name || name || email.split('@')[0],
-            avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}`
-          };
-          setCurrentUser(userData);
-          setEmailVerificationPending(null);
-        }
-        return true;
-      }
-
       // Backend proxy registration (Server-mediated mode)
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
@@ -355,7 +229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const contentType = res.headers.get('content-type');
       if (contentType && contentType.includes('text/html')) {
-        throw new Error("Local backend server is inactive or returning HTML. If running on Vercel, please add 'VITE_SUPABASE_URL' and 'VITE_SUPABASE_ANON_KEY' to your Vercel Project Environment Variables.");
+        throw new Error("Local backend server is inactive or returning HTML.");
       }
 
       if (!res.ok) {
@@ -382,10 +256,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     setAuthLoading(true);
     try {
-      const directClient = getDirectSupabase();
-      if (directClient) {
-        await directClient.auth.signOut();
-      }
       setCurrentUser(null);
       setTasks(INITIAL_TASKS);
     } catch (err) {
@@ -423,24 +293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         setSupabaseError(null);
 
-        // Direct browser-to-Supabase insert (Vercel mode)
-        const directClient = getDirectSupabase();
-        if (directClient) {
-          const taskToInsert = {
-            ...newTask,
-            user_id: currentUser?.id || null
-          };
-          const { data, error } = await directClient
-            .from('tasks')
-            .insert([taskToInsert])
-            .select();
-          if (error) throw new Error(error.message);
-          const created = data?.[0] || taskToInsert;
-          setTasks((prev) => [created, ...prev]);
-          return;
-        }
-
-        // Server-mediated proxy fallback (Server mode)
+        // Server-mediated proxy (Server mode)
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (currentUser?.id) {
           headers['x-user-id'] = currentUser.id;
@@ -472,21 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         setSupabaseError(null);
 
-        // Direct browser-to-Supabase update (Vercel mode)
-        const directClient = getDirectSupabase();
-        if (directClient) {
-          const { data, error } = await directClient
-            .from('tasks')
-            .update(updatedTask)
-            .eq('id', updatedTask.id)
-            .select();
-          if (error) throw new Error(error.message);
-          const saved = data?.[0] || updatedTask;
-          setTasks((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
-          return;
-        }
-
-        // Server-mediated proxy fallback (Server mode)
+        // Server-mediated proxy (Server mode)
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (currentUser?.id) {
           headers['x-user-id'] = currentUser.id;
@@ -518,19 +357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         setSupabaseError(null);
 
-        // Direct browser-to-Supabase delete (Vercel mode)
-        const directClient = getDirectSupabase();
-        if (directClient) {
-          const { error } = await directClient
-            .from('tasks')
-            .delete()
-            .eq('id', id);
-          if (error) throw new Error(error.message);
-          setTasks((prev) => prev.filter((t) => t.id !== id));
-          return;
-        }
-
-        // Server-mediated proxy fallback (Server mode)
+        // Server-mediated proxy (Server mode)
         const headers: Record<string, string> = {};
         if (currentUser?.id) {
           headers['x-user-id'] = currentUser.id;
@@ -565,19 +392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         setSupabaseError(null);
 
-        // Direct browser-to-Supabase update complete (Vercel mode)
-        const directClient = getDirectSupabase();
-        if (directClient) {
-          const { error } = await directClient
-            .from('tasks')
-            .update({ completed: updatedTask.completed })
-            .eq('id', id);
-          if (error) throw new Error(error.message);
-          setTasks((prev) => prev.map((t) => (t.id === id ? updatedTask : t)));
-          return;
-        }
-
-        // Server-mediated proxy fallback (Server mode)
+        // Server-mediated proxy (Server mode)
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (currentUser?.id) {
           headers['x-user-id'] = currentUser.id;

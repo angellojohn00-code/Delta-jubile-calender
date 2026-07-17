@@ -11,35 +11,60 @@ const PORT = 3000;
 
 app.use(express.json());
 
+// Robust sanitization helper functions to strip copy-pasted clutter (such as trailing "Copy", labels, quotes, or whitespace)
+function sanitizeSupabaseUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  let cleaned = url.trim();
+  // Remove enclosing quotes
+  cleaned = cleaned.replace(/^['"]|['"]$/g, '');
+  // Match http:// or https:// followed by non-space characters
+  const match = cleaned.match(/https?:\/\/[^\s]+/);
+  if (match) {
+    let result = match[0];
+    if (result.endsWith('/')) {
+      result = result.slice(0, -1);
+    }
+    return result;
+  }
+  return null;
+}
+
+function sanitizeSupabaseKey(key: string | undefined): string | null {
+  if (!key) return null;
+  let cleaned = key.trim();
+  // Remove enclosing quotes
+  cleaned = cleaned.replace(/^['"]|['"]$/g, '');
+  // Split by whitespace and take first part (JWT token cannot contain spaces)
+  const parts = cleaned.split(/\s+/);
+  if (parts.length > 0) {
+    const mainKey = parts[0];
+    if (mainKey.length > 20) {
+      return mainKey;
+    }
+  }
+  return null;
+}
+
 // Lazy-initialized Supabase Client
 let supabaseClient: any = null;
 
 function isSupabaseConfigured() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_ANON_KEY;
+  const url = sanitizeSupabaseUrl(process.env.SUPABASE_URL);
+  const key = sanitizeSupabaseKey(process.env.SUPABASE_ANON_KEY);
   if (!url || !key) return false;
-  
-  const trimmedUrl = url.trim();
-  const trimmedKey = key.trim();
-  if (!trimmedUrl || !trimmedKey) return false;
   
   // Exclude common placeholders or empty values
   if (
-    trimmedUrl.startsWith("YOUR_") || 
-    trimmedUrl.startsWith("<") || 
-    trimmedUrl.includes("placeholder") ||
-    trimmedUrl === "undefined"
+    url.startsWith("YOUR_") || 
+    url.startsWith("<") || 
+    url.includes("placeholder") ||
+    url === "undefined"
   ) {
     return false;
   }
   
-  // A valid Supabase URL must start with http:// or https://
-  if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
-    return false;
-  }
-  
   try {
-    new URL(trimmedUrl);
+    new URL(url);
     return true;
   } catch {
     return false;
@@ -47,16 +72,16 @@ function isSupabaseConfigured() {
 }
 
 function getSupabase() {
-  const supabaseUrl = process.env.SUPABASE_URL?.trim();
-  const supabaseKey = process.env.SUPABASE_ANON_KEY?.trim();
+  const url = sanitizeSupabaseUrl(process.env.SUPABASE_URL);
+  const key = sanitizeSupabaseKey(process.env.SUPABASE_ANON_KEY);
 
-  if (!isSupabaseConfigured() || !supabaseUrl || !supabaseKey) {
+  if (!isSupabaseConfigured() || !url || !key) {
     throw new Error("Supabase connection is not fully or correctly configured. Please provide a valid SUPABASE_URL (starting with https://) and SUPABASE_ANON_KEY.");
   }
 
   if (!supabaseClient) {
     try {
-      supabaseClient = createClient(supabaseUrl, supabaseKey);
+      supabaseClient = createClient(url, key);
     } catch (err: any) {
       console.error("Failed to initialize Supabase client:", err);
       throw new Error(`Failed to initialize Supabase: ${err.message}`);
@@ -79,9 +104,10 @@ const localUsers: LocalUser[] = [];
 // 1. Supabase Status Check
 app.get("/api/supabase-status", (req, res) => {
   const configured = isSupabaseConfigured();
+  const sanitizedUrl = sanitizeSupabaseUrl(process.env.SUPABASE_URL);
   res.json({
     configured,
-    url: process.env.SUPABASE_URL ? process.env.SUPABASE_URL.replace(/(https:\/\/)(.*)/, "$1$2") : undefined,
+    url: sanitizedUrl || undefined,
   });
 });
 
