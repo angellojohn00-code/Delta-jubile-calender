@@ -210,7 +210,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       console.error('Login error:', err);
       setAuthError(err.message || 'Failed to authenticate.');
-      return false;
+      throw err;
     } finally {
       setAuthLoading(false);
     }
@@ -247,7 +247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       console.error('Signup error:', err);
       setAuthError(err.message || 'Failed to create user account.');
-      return false;
+      throw err;
     } finally {
       setAuthLoading(false);
     }

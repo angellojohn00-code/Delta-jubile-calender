@@ -269,6 +269,29 @@ app.get("/api/tasks", async (req, res) => {
   }
 });
 
+// Helper to fill default values for tasks to ensure Supabase NOT NULL constraints are satisfied
+function fillTaskDefaults(task: any) {
+  const result = { ...task };
+  if (!result.id) {
+    result.id = `task-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  }
+  if (!result.title) result.title = "Untitled Task";
+  if (result.completed === undefined || result.completed === null) result.completed = false;
+  if (!result.category) result.category = "work";
+  if (!result.date) result.date = new Date().toISOString().split("T")[0];
+  if (!result.startTime) result.startTime = "09:00";
+  if (!result.endTime) result.endTime = "10:00";
+  if (result.reminder === undefined || result.reminder === null) result.reminder = false;
+  if (!result.priority) result.priority = "medium";
+  if (!result.repeat) result.repeat = "none";
+  if (result.description === undefined || result.description === null) result.description = "";
+  if (result.location === undefined || result.location === null) result.location = "";
+  if (result.attachments === undefined || result.attachments === null || !Array.isArray(result.attachments)) {
+    result.attachments = [];
+  }
+  return result;
+}
+
 // 5. Create Task (associates with x-user-id if present)
 app.post("/api/tasks", async (req, res) => {
   try {
@@ -278,7 +301,7 @@ app.post("/api/tasks", async (req, res) => {
 
     const client = getSupabase();
     const userId = req.headers["x-user-id"] as string;
-    const taskData = { ...req.body };
+    const taskData = fillTaskDefaults(req.body);
 
     if (userId) {
       taskData.user_id = userId;
@@ -306,6 +329,10 @@ app.post("/api/tasks", async (req, res) => {
       return res.status(500).json({ error: error.message, code: error.code, hint: error.hint });
     }
 
+    if (!data || data.length === 0) {
+      return res.status(500).json({ error: "Failed to retrieve the inserted task." });
+    }
+
     res.status(201).json(data[0]);
   } catch (err: any) {
     console.error("Create task handler crash:", err);
@@ -323,7 +350,10 @@ app.put("/api/tasks/:id", async (req, res) => {
     const client = getSupabase();
     const { id } = req.params;
     const userId = req.headers["x-user-id"] as string;
-    const taskUpdates = req.body;
+    const taskUpdates = fillTaskDefaults(req.body);
+
+    // Make sure id matches param
+    taskUpdates.id = id;
 
     let query = client.from("tasks").update(taskUpdates).eq("id", id);
     if (userId) {
